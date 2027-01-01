@@ -1007,4 +1007,73 @@ module("Application | fundamentals", function (hooks) {
     assert.dom(CHOICE).doesNotExist();
     assert.dom(HAND).doesNotExist();
   });
+
+  const isOn = (text: string) => checkbox(text).checked;
+  const urlChoices = () => [...new URL(currentURL(), location.origin).searchParams.keys()].sort();
+
+  for (const [drill, choices] of Object.entries({
+    notes: { "Show the keys": "keys", "By ear": "by-ear" },
+    intervals: { "Downward too": "extra", "Random from this drill": "random-in-drill" },
+    chords: { Inversions: "extra", "Circle of fifths": "circle" },
+    scales: { "Whole keyboard": "whole-keyboard", "Key signature": "key-signature" },
+    arpeggios: { "Random from all drills": "random", "Show the keys": "keys" },
+    progressions: { "Key signature": "key-signature", "Circle of fifths": "circle" },
+  })) {
+    test(`the URL of ${drill} has its checkboxes`, async function (assert) {
+      await visit(`/fundamentals/${drill}`);
+
+      for (const label of Object.keys(choices)) await click(checkbox(label));
+
+      assert.deepEqual(urlChoices(), Object.values(choices).sort());
+
+      const url = currentURL();
+
+      for (const label of Object.keys(choices)) await click(checkbox(label));
+
+      assert.strictEqual(currentURL(), `/fundamentals/${drill}`, "all are off");
+
+      await visit("/");
+      await visit(url);
+
+      for (const label of Object.keys(choices)) assert.true(isOn(label), label);
+
+      assert.strictEqual(currentURL(), url);
+    });
+  }
+
+  test("the next drill keeps only the checkboxes that are remembered", async function (assert) {
+    await visit("/fundamentals/chords");
+    await click(checkbox("Inversions"));
+    await click(checkbox("Circle of fifths"));
+
+    await click(control("nav a", "Intervals"));
+    assert.strictEqual(currentURL(), "/fundamentals/intervals?circle=true");
+    assert.false(isOn("Downward too"));
+
+    await click(checkbox("Circle of fifths"));
+    await click(control("nav a", "Chords"));
+    assert.strictEqual(currentURL(), "/fundamentals/chords?extra=true", "its own choice is back");
+
+    for (const drill of ["Chords", "Scales"]) {
+      await click(checkbox("Random from all drills"));
+      assert.true(urlChoices().includes("random"));
+      await click(control("nav a", drill));
+      assert.false(urlChoices().includes("random"));
+      assert.false(isOn("Random from all drills"));
+    }
+
+    await click(checkbox("Key signature"));
+    await visit("/");
+    await visit("/fundamentals/scales");
+    assert.strictEqual(currentURL(), "/fundamentals/scales?key-signature=true");
+  });
+
+  test("the URL wins over a remembered checkbox that excludes it", async function (assert) {
+    await visit("/fundamentals/scales");
+    await click(checkbox("Circle of fifths"));
+    await visit("/");
+    await visit("/fundamentals/scales?random-in-drill=true");
+    assert.true(isOn("Random from this drill"));
+    assert.false(isOn("Circle of fifths"));
+  });
 });

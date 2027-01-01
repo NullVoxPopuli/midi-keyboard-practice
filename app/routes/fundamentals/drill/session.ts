@@ -12,6 +12,7 @@ import { addScore, changesOf, evennessOf, LONGEST_OVERLAP_MS, timingScoreOf } fr
 import { fingersFor, type Hand, placeHand } from "./fingering.ts";
 import { addGuess, addRecent, type Mode, readHistory, readRecent } from "./guesses.ts";
 
+import type DrillController from "./+controller.ts";
 import type { Timing } from "./even-timing.gts";
 import type AudioService from "#services/audio.ts";
 import type KeyboardService from "#services/keyboard.ts";
@@ -27,14 +28,8 @@ const NEXT_QUESTION_BY_EAR_MS = 700;
 /** After this many wrong keys, the right ones light up */
 const MISTAKES_BEFORE_HELP = 3;
 
-const RANDOM_KEY = "random-fundamentals";
-const RANDOM_IN_DRILL_KEY = "random-in-drill";
-const CIRCLE_KEY = "circle-of-fifths";
 const CIRCLE_ORDER_KEY = "circle-order";
-const KEY_SIGNATURE_KEY = "key-signature";
 const HAND_KEY = "hand";
-const WHOLE_KEYBOARD_KEY = "whole-keyboard";
-const isBoolean = (value: unknown) => typeof value === "boolean";
 const isHand = (value: unknown) => value === "left" || value === "right";
 
 const MIDDLE_C = 60;
@@ -271,28 +266,18 @@ class Progress {
 export class DrillSession {
   /** The drill of this page */
   readonly #own: Drill;
+  readonly #choices: DrillController;
   readonly #services: Services;
 
   /** The names of the kinds of questions that are on */
   items: Set<string>;
 
-  /** Goes on to a random question from all drills */
-  @tracked isRandom = readSetting(RANDOM_KEY, false, isBoolean);
-  /** Goes on to a random question from this drill */
-  @tracked isRandomInDrill = readSetting(RANDOM_IN_DRILL_KEY, false, isBoolean);
-  @tracked private wantsCircle = readSetting(CIRCLE_KEY, false, isBoolean);
   @tracked circleOrder = readSetting<OrderId>(CIRCLE_ORDER_KEY, "alternate", isOrderId);
   /** On the circle, which kind of question to ask for this root */
   @tracked private kind = 0;
-  @tracked hasExtra = false;
   @tracked rootPitch: number | undefined;
-  @tracked showsKeys = false;
-  /** Without it, each note on the sheet has its own sharp or flat */
-  @tracked showsKeySignature = readSetting(KEY_SIGNATURE_KEY, false, isBoolean);
   /** The hand to show the fingers of */
   @tracked hand = readSetting<Hand | undefined>(HAND_KEY, undefined, isHand);
-  @tracked private wantsWholeKeyboard = readSetting(WHOLE_KEYBOARD_KEY, false, isBoolean);
-  @tracked isByEar = false;
   @tracked isPaused = false;
 
   @tracked answered = 0;
@@ -318,11 +303,12 @@ export class DrillSession {
   #answer: Voice[] = [];
   #timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(parent: object, drill: Drill, services: Services) {
+  constructor(parent: object, drill: Drill, choices: DrillController, services: Services) {
     this.#own = drill;
+    this.#choices = choices;
     this.items = trackedSet(drill.start);
     this.#services = services;
-    if (this.wantsCircle) this.rootPitch = 0;
+    if (choices.isCircle) this.rootPitch = 0;
 
     const stopListening = services.midi.listen({ press: this.#press, release: this.#release });
 
@@ -332,6 +318,33 @@ export class DrillSession {
       clearTimeout(this.#timer);
       services.audio.stopAll();
     });
+  }
+
+  /** Goes on to a random question from all drills */
+  get isRandom() {
+    return this.#choices.isRandom;
+  }
+
+  /** Goes on to a random question from this drill */
+  get isRandomInDrill() {
+    return this.#choices.isRandomInDrill;
+  }
+
+  get hasExtra() {
+    return this.#choices.hasExtra;
+  }
+
+  get showsKeys() {
+    return this.#choices.showsKeys;
+  }
+
+  /** Without it, each note on the sheet has its own sharp or flat */
+  get showsKeySignature() {
+    return this.#choices.showsKeySignature;
+  }
+
+  get isByEar() {
+    return this.#choices.isByEar;
   }
 
   #kindsFor(rootPitch: number | undefined) {
@@ -370,7 +383,9 @@ export class DrillSession {
 
   /** The questions go over all octaves of the keyboard */
   get isWholeKeyboard() {
-    return this.wantsWholeKeyboard && !this.isRandom && this.#own.wholeKeyboardTask !== undefined;
+    return (
+      this.#choices.isWholeKeyboard && !this.isRandom && this.#own.wholeKeyboardTask !== undefined
+    );
   }
 
   /** The note is the whole answer, so a chosen note, the circle, or a repeat would give it away */
@@ -380,7 +395,7 @@ export class DrillSession {
 
   /** Goes on to the next root on the circle of fifths */
   get isCircle() {
-    return this.wantsCircle && !this.isRandom && !this.isNoteByEar;
+    return this.#choices.isCircle && !this.isRandom && !this.isNoteByEar;
   }
 
   /** The same question comes again until the user skips it */
@@ -588,23 +603,20 @@ export class DrillSession {
   };
 
   toggleRandom = () => {
-    this.isRandom = !this.isRandom;
-    writeSetting(RANDOM_KEY, this.isRandom);
+    this.#choices.remember("isRandom", !this.isRandom);
     this.next();
   };
 
   toggleRandomInDrill = () => {
-    this.isRandomInDrill = !this.isRandomInDrill;
-    writeSetting(RANDOM_IN_DRILL_KEY, this.isRandomInDrill);
-    if (this.isRandomInDrill && this.wantsCircle) this.toggleCircle();
+    this.#choices.remember("isRandomInDrill", !this.isRandomInDrill);
+    if (this.isRandomInDrill) this.#choices.remember("isCircle", false);
   };
 
   toggleCircle = () => {
-    this.wantsCircle = !this.wantsCircle;
-    writeSetting(CIRCLE_KEY, this.wantsCircle);
-    if (!this.wantsCircle) return;
+    this.#choices.remember("isCircle", !this.#choices.isCircle);
+    if (!this.#choices.isCircle) return;
 
-    if (this.isRandomInDrill) this.toggleRandomInDrill();
+    this.#choices.remember("isRandomInDrill", false);
     this.setRootPitch(this.rootPitch ?? 0);
   };
 
@@ -619,7 +631,7 @@ export class DrillSession {
   };
 
   toggleExtra = () => {
-    this.hasExtra = !this.hasExtra;
+    this.#choices.hasExtra = !this.hasExtra;
     this.kind = 0;
     this.next();
   };
@@ -631,29 +643,27 @@ export class DrillSession {
   };
 
   toggleShowsKeys = () => {
-    this.showsKeys = !this.showsKeys;
+    this.#choices.showsKeys = !this.showsKeys;
   };
 
   setHand = (hand: Hand | undefined) => {
     this.hand = hand;
     writeSetting(HAND_KEY, hand ?? null);
     // without the keys there is no hand to see
-    if (hand) this.showsKeys = true;
+    if (hand) this.#choices.showsKeys = true;
   };
 
   toggleKeySignature = () => {
-    this.showsKeySignature = !this.showsKeySignature;
-    writeSetting(KEY_SIGNATURE_KEY, this.showsKeySignature);
+    this.#choices.remember("showsKeySignature", !this.showsKeySignature);
   };
 
   toggleWholeKeyboard = () => {
-    this.wantsWholeKeyboard = !this.wantsWholeKeyboard;
-    writeSetting(WHOLE_KEYBOARD_KEY, this.wantsWholeKeyboard);
+    this.#choices.remember("isWholeKeyboard", !this.#choices.isWholeKeyboard);
     this.next();
   };
 
   toggleByEar = () => {
-    this.isByEar = !this.isByEar;
+    this.#choices.isByEar = !this.isByEar;
     this.next();
   };
 

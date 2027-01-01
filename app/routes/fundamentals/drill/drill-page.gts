@@ -1,4 +1,5 @@
 import Component from "@glimmer/component";
+import { hash } from "@ember/helper";
 import { LinkTo } from "@ember/routing";
 import { service } from "@ember/service";
 
@@ -21,6 +22,7 @@ import { HandOverlay } from "./hand-overlay.gts";
 import { NoteStats } from "./note-stats.gts";
 import { DrillSession } from "./session.ts";
 
+import type DrillController from "./+controller.ts";
 import type Owner from "@ember/owner";
 import type AudioService from "#services/audio.ts";
 import type KeyboardService from "#services/keyboard.ts";
@@ -34,7 +36,7 @@ const ROOTS = Array.from({ length: 12 }, (_, pitch) => ({
 const HIDDEN = "?";
 
 export interface Signature {
-  Args: { drill: Drill };
+  Args: { drill: Drill; choices: DrillController };
 }
 
 export class DrillPage extends Component<Signature> {
@@ -46,7 +48,7 @@ export class DrillPage extends Component<Signature> {
 
   constructor(owner: Owner, args: Signature["Args"]) {
     super(owner, args);
-    this.session = new DrillSession(this, args.drill, {
+    this.session = new DrillSession(this, args.drill, args.choices, {
       audio: this.audio,
       keyboard: this.keyboard,
       midi: this.midi,
@@ -170,6 +172,7 @@ export class DrillPage extends Component<Signature> {
           <LinkTo
             @route="fundamentals.drill"
             @model={{drill.id}}
+            @query={{hash isRandom=false}}
             class="nvp__button drill"
             aria-current={{if (this.isAsked drill) "true"}}
             {{on "click" this.session.stopRandom}}
