@@ -10,12 +10,11 @@ export const MOST_RECENT = 10;
 /** By ear is much harder than from a name, so one average of both says nothing */
 export type Mode = "ear" | "name";
 
-/** Only the first key that the user pressed for each note counts */
 export interface Tally {
   asked: number;
-  /** How many were right */
+  /** In points, and 1 is a note that was right at the first guess */
   right: number;
-  /** How many keys they were away from the note, added up */
+  /** How many keys the first guesses were away from the note, added up */
   keysAway: number;
 }
 
@@ -27,8 +26,8 @@ export interface Day {
 
 export type History = Readonly<Partial<Record<Mode, readonly Day[]>>>;
 
-/** How many keys each of the last guesses was away. The newest is at the end, and 0 is right. */
-export type Recent = Readonly<Partial<Record<Mode, readonly number[]>>>;
+/** One tally for each of the last notes. The newest is at the end. */
+export type Recent = Readonly<Partial<Record<Mode, readonly Tally[]>>>;
 
 const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
 
@@ -59,7 +58,7 @@ const isHistory = (value: unknown): value is History =>
 
 const isRecent = (value: unknown): value is Recent =>
   isObject(value) &&
-  Object.values(value).every((guesses) => Array.isArray(guesses) && guesses.every(isCount));
+  Object.values(value).every((guesses) => Array.isArray(guesses) && guesses.every(isTally));
 
 export const readRecent = () => readSetting<Recent>(RECENT_KEY, {}, isRecent);
 
@@ -73,14 +72,24 @@ const add = (a: Tally, b: Tally): Tally => ({
   keysAway: a.keysAway + b.keysAway,
 });
 
-const toTally = (keysAway: number): Tally => ({
+/** By ear, the user narrows the note down, so a later guess is still worth something */
+export const pointsFor = (mode: Mode, wrongGuesses: number) =>
+  mode === "ear" ? 0.5 ** wrongGuesses : Number(wrongGuesses === 0);
+
+/** How the user found one note, or did not find it */
+export interface Answer {
+  note: number;
+  firstGuess: number;
+  points: number;
+}
+
+const toTally = ({ note, firstGuess, points }: Answer): Tally => ({
   asked: 1,
-  right: keysAway === 0 ? 1 : 0,
-  keysAway,
+  right: points,
+  keysAway: Math.abs(firstGuess - note),
 });
 
-export const tallyRecent = (guesses: readonly number[]) =>
-  guesses.map(toTally).reduce(add, NOTHING);
+export const tallyRecent = (guesses: readonly Tally[]) => guesses.reduce(add, NOTHING);
 
 export const totalOf = (day: Day) => Object.values(day.notes).reduce(add, NOTHING);
 
@@ -96,8 +105,8 @@ export const percentRight = ({ asked, right }: Tally) => Math.round((right / ask
 export const averageKeysAway = ({ asked, keysAway }: Tally) =>
   Math.round((keysAway / asked) * 10) / 10;
 
-/** Remembers the first key that the user pressed for a note, and returns all guesses */
-export function addGuess(mode: Mode, note: number, guess: number, now = new Date()): History {
+/** Remembers how the user found a note, and returns all days */
+export function addGuess(mode: Mode, answer: Answer, now = new Date()): History {
   // read again each time, because another tab can have new guesses
   const history = readHistory();
   const days = history[mode] ?? [];
@@ -105,8 +114,8 @@ export function addGuess(mode: Mode, note: number, guess: number, now = new Date
   const last = days.at(-1);
   const isSameDay = last?.date === date;
   const notes = isSameDay ? last.notes : {};
-  const pitch = pitchClass(note);
-  const tally = add(notes[pitch] ?? NOTHING, toTally(Math.abs(guess - note)));
+  const pitch = pitchClass(answer.note);
+  const tally = add(notes[pitch] ?? NOTHING, toTally(answer));
   const updated = {
     ...history,
     [mode]: [
@@ -121,9 +130,9 @@ export function addGuess(mode: Mode, note: number, guess: number, now = new Date
 }
 
 /** The days do not know the order of their guesses, so the last ones are kept apart */
-export function addRecent(mode: Mode, note: number, guess: number): Recent {
+export function addRecent(mode: Mode, answer: Answer): Recent {
   const recent = readRecent();
-  const guesses = [...(recent[mode] ?? []), Math.abs(guess - note)].slice(-MOST_RECENT);
+  const guesses = [...(recent[mode] ?? []), toTally(answer)].slice(-MOST_RECENT);
   const updated = { ...recent, [mode]: guesses };
 
   writeSetting(RECENT_KEY, updated);

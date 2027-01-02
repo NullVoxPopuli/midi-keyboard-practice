@@ -59,7 +59,7 @@ Without a controller, you can click the keys on the screen.
 - `app/routes/fundamentals/drill/drills`: the drills, and the questions they ask.
 - `app/routes/fundamentals/drill/fingering`: decides which finger plays which key. `hand-pose`, next to it, finds the position and the turn that reach those keys, and `hand-shape` draws the hand.
 - `app/routes/fundamentals/drill/evenness`: turns the times of the keys into the score for even timing, and remembers it.
-- `app/routes/fundamentals/drill/guesses`: counts the first guesses of the notes drill by day and by note, and remembers them.
+- `app/routes/fundamentals/drill/guesses`: turns the guesses of the notes drill into points by day and by note, and remembers them.
 - `app/utils/beat-engine`: compares the pads that you hit with a beat. Like the practice engine, it has no clock and no sound.
 - `app/routes/drums/beat/beats`: the beats, written as text. `challenge`, next to it, makes the random ones.
 - `app/routes/song/time-judge`: compares the keys that you press with a song that does not wait, also across repeats.

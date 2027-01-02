@@ -692,7 +692,7 @@ module("Application | fundamentals", function (hooks) {
     }
   });
 
-  test("the first guess by ear has stats over time, apart from the ones by name", async function (assert) {
+  test("notes by ear have stats over time, apart from the ones by name", async function (assert) {
     const stat = (name: string) => `[data-test-note-stats-${name}]`;
     const isFound = () => find(TITLE)?.textContent.trim() !== "Which note is it?";
 
@@ -709,8 +709,8 @@ module("Application | fundamentals", function (hooks) {
 
     await click(checkbox("By ear"));
     assert.dom("[data-test-note-stats]").includesText("by ear").includesText("Jan 31");
-    assert.dom(stat("right")).hasText(/^\s*Right\s+–\s+–\s+25%\s*$/);
-    assert.dom(stat("away")).hasText(/average\s+–\s+–\s+2\.5\s*$/);
+    assert.dom(stat("right")).hasText(/^\s*Points\s+–\s+–\s+25%\s*$/);
+    assert.dom(stat("away")).hasText(/away\s+–\s+–\s+2\.5\s*$/);
     assert.dom(stat("by-note")).hasAria("label", /C: 25%, 1 of 4; C♯: not asked/);
 
     // below all notes that the drill asks
@@ -729,8 +729,8 @@ module("Application | fundamentals", function (hooks) {
     await controller.release(note);
     assert.true(isFound());
     assert.dom(stat("notes")).hasText(/^\s*Notes\s+1\s+1\s+4\s*$/);
-    assert.dom(stat("right")).hasText(/^\s*Right\s+0%\s+0%\s+25%\s*$/);
-    assert.dom(stat("away")).includesText(`${note - 21}.0`, "only the first guess counts");
+    assert.dom(stat("right")).hasText(/^\s*Points\s+0%\s+0%\s+25%\s*$/, "the answer was lit");
+    assert.dom(stat("away")).includesText(`${note - 21}.0`, "of the first guess");
     assert.dom(stat("right-chart")).hasAria("label", /Jan 31: 25%, .*: 0%$/);
     assert.dom(stat("away-chart")).hasAria("label", /Jan 31: 2\.5, /);
 
@@ -748,6 +748,37 @@ module("Application | fundamentals", function (hooks) {
     await visit("/fundamentals/notes");
     await click(checkbox("By ear"));
     assert.dom(stat("notes")).hasText(/^\s*Notes\s+2\s+2\s+4\s*$/, "it is remembered");
+  });
+
+  test("a later guess has fewer points by ear, and none by name", async function (assert) {
+    const RIGHT = "[data-test-note-stats-right]";
+    const findAfter = async (mistakes: number) => {
+      for (let i = 0; i < mistakes; i++) {
+        await controller.press(21);
+        await controller.release(21);
+      }
+
+      // the only way for a test to know the note
+      await click(checkbox("Show the keys"));
+
+      const [note = 0] = litKeys();
+
+      await click(checkbox("Show the keys"));
+      await controller.press(note);
+      await controller.release(note);
+    };
+
+    await visit("/fundamentals/notes");
+    await findAfter(1);
+    assert.dom(RIGHT).hasText(/^\s*Right\s+0%\s+0%/);
+
+    await click(checkbox("By ear"));
+    await findAfter(1);
+    assert.dom(RIGHT).hasText(/^\s*Points\s+50%\s+50%/);
+
+    await waitUntil(() => find(TITLE)?.textContent.trim() === "Which note is it?");
+    await findAfter(2);
+    assert.dom(RIGHT).hasText(/^\s*Points\s+38%\s+38%/, "the average of 50% and 25%");
   });
 
   test("a note whose answer is known does not count as a guess", async function (assert) {
