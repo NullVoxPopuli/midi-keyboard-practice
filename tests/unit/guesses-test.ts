@@ -5,6 +5,7 @@ import {
   addRecent,
   averageKeysAway,
   percentRight,
+  pointsFor,
   readHistory,
   readRecent,
   tallyOf,
@@ -13,6 +14,12 @@ import {
 } from "#app/routes/fundamentals/drill/guesses.ts";
 import { setupController } from "#test-helpers/midi.ts";
 
+const answer = (note: number, firstGuess: number) => ({
+  note,
+  firstGuess,
+  points: note === firstGuess ? 1 : 0,
+});
+
 module("Unit | guesses", function (hooks) {
   setupController(hooks);
 
@@ -20,11 +27,11 @@ module("Unit | guesses", function (hooks) {
     const monday = new Date(2027, 0, 4, 23, 59);
     const tuesday = new Date(2027, 0, 5, 0, 1);
 
-    addGuess("ear", 60, 60, monday);
-    addGuess("ear", 72, 67, monday);
-    addGuess("ear", 62, 65, monday);
-    addGuess("name", 60, 61, monday);
-    addGuess("ear", 60, 60, tuesday);
+    addGuess("ear", answer(60, 60), monday);
+    addGuess("ear", answer(72, 67), monday);
+    addGuess("ear", answer(62, 65), monday);
+    addGuess("name", answer(60, 61), monday);
+    addGuess("ear", answer(60, 60), tuesday);
 
     const history = readHistory();
     const days = history.ear ?? [];
@@ -44,16 +51,23 @@ module("Unit | guesses", function (hooks) {
     assert.strictEqual(history.name?.length, 1);
   });
 
+  test("by ear, each wrong guess halves the points", function (assert) {
+    const points = (mode: "ear" | "name") => [0, 1, 2].map((wrong) => pointsFor(mode, wrong));
+
+    assert.deepEqual(points("ear"), [1, 0.5, 0.25]);
+    assert.deepEqual(points("name"), [1, 0, 0]);
+  });
+
   test("only the last 10 guesses are recent", function (assert) {
-    addRecent("name", 60, 61);
-    addRecent("ear", 60, 90);
-    for (let i = 0; i < 8; i++) addRecent("ear", 60, 60);
-    addRecent("ear", 60, 57);
+    addRecent("name", answer(60, 61));
+    addRecent("ear", answer(60, 90));
+    for (let i = 0; i < 8; i++) addRecent("ear", answer(60, 60));
+    addRecent("ear", answer(60, 57));
     assert.deepEqual(tallyRecent(readRecent().ear ?? []), { asked: 10, right: 8, keysAway: 33 });
 
-    addRecent("ear", 60, 62);
+    addRecent("ear", answer(60, 62));
     assert.deepEqual(tallyRecent(readRecent().ear ?? []), { asked: 10, right: 8, keysAway: 5 });
-    assert.deepEqual(readRecent().name, [1]);
+    assert.deepEqual(readRecent().name, [{ asked: 1, right: 0, keysAway: 1 }]);
 
     localStorage.setItem("midi-keyboard-practice:recent-note-guesses", '{"ear":["x"]}');
     assert.deepEqual(readRecent(), {}, "not valid");

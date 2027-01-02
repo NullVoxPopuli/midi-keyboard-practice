@@ -10,7 +10,7 @@ import { isOrderId, nextRoot, type OrderId } from "./circle-of-fifths.gts";
 import { type Drill, DRILLS, isPlayable, type Question, questionsFor } from "./drills.ts";
 import { addScore, changesOf, evennessOf, LONGEST_OVERLAP_MS, timingScoreOf } from "./evenness.ts";
 import { fingersFor, type Hand, placeHand } from "./fingering.ts";
-import { addGuess, addRecent, type Mode, readHistory, readRecent } from "./guesses.ts";
+import { addGuess, addRecent, type Mode, pointsFor, readHistory, readRecent } from "./guesses.ts";
 
 import type DrillController from "./+controller.ts";
 import type { Timing } from "./even-timing.gts";
@@ -683,18 +683,20 @@ export class DrillSession {
     const { progress } = this;
 
     // a wrong guess counts too when the user gives up
-    if (progress && !progress.isDone) this.#saveGuess(progress);
+    if (progress && !progress.isDone) this.#saveGuess(progress, 0);
     if (this.isCircle) this.#moveOnCircle();
     this.next();
   };
 
-  #saveGuess({ drill, question, guess }: Progress) {
+  #saveGuess({ drill, question, guess }: Progress, points: number) {
     const note = question.steps[0]?.keys[0];
 
     if (drill.id !== "notes" || note === undefined || guess === undefined) return;
 
-    this.guesses = addGuess(this.#mode, note, guess);
-    this.recent = addRecent(this.#mode, note, guess);
+    const answer = { note, firstGuess: guess, points };
+
+    this.guesses = addGuess(this.#mode, answer);
+    this.recent = addRecent(this.#mode, answer);
   }
 
   #moveOnCircle() {
@@ -769,13 +771,16 @@ export class DrillSession {
     // in a repeat, the user already knows the key
     if (progress.mistakes === 0 && !progress.isRepeat && !this.showsKeys) progress.guess ??= midi;
 
+    // the step that is done resets the help
+    const wasHelping = this.isHelping;
+
     this.#held.set(midi, progress.press(midi, time));
 
     if (!progress.isDone) return;
 
     this.answered++;
     if (progress.mistakes === 0) this.answeredWithoutMistake++;
-    this.#saveGuess(progress);
+    this.#saveGuess(progress, wasHelping ? 0 : pointsFor(this.#mode, progress.mistakes));
     this.#unscored = progress;
     this.#scoreTiming();
 

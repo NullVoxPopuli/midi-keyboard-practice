@@ -29,7 +29,7 @@ const BASELINE = HEIGHT - BOTTOM;
 const GAP = 4;
 
 interface ChartSignature {
-  Args: { days: readonly Day[] };
+  Args: { label: string; days: readonly Day[] };
 }
 
 /** Which notes are hard to find */
@@ -64,7 +64,7 @@ class ByNote extends Component<ChartSignature> {
   }
 
   get label() {
-    return `First key right, by note. ${this.notes.map(({ text }) => text).join("; ")}`;
+    return `${this.args.label}. ${this.notes.map(({ text }) => text).join("; ")}`;
   }
 
   <template>
@@ -141,10 +141,10 @@ const summaryOf = (total: Tally | undefined) => {
 };
 
 export interface Signature {
-  Args: { days: readonly Day[]; recent: readonly number[]; isByEar: boolean };
+  Args: { days: readonly Day[]; recent: readonly Tally[]; isByEar: boolean };
 }
 
-/** How good the first guess for each note was, and if that gets better */
+/** How good the guesses for each note were, and if that gets better */
 export class NoteStats extends Component<Signature> {
   get #today() {
     const last = this.args.days.at(-1);
@@ -170,6 +170,11 @@ export class NoteStats extends Component<Signature> {
     return { name: day ? shortDate(day.date) : "Day before", ...summaryOf(day && totalOf(day)) };
   }
 
+  /** By ear, later guesses have points too, so "right" is not the word */
+  get rightLabel() {
+    return this.args.isByEar ? "Points" : "Right";
+  }
+
   get hasTrend() {
     return this.args.days.length > 1;
   }
@@ -188,7 +193,7 @@ export class NoteStats extends Component<Signature> {
 
   <template>
     <section class="stats" aria-labelledby="note-stats" data-test-note-stats>
-      <h2 id="note-stats">First guess, {{if @isByEar "by ear" "by name"}}</h2>
+      <h2 id="note-stats">{{if @isByEar "Notes by ear" "First guess, by name"}}</h2>
 
       <table>
         <thead>
@@ -201,13 +206,13 @@ export class NoteStats extends Component<Signature> {
         </thead>
         <tbody>
           <tr data-test-note-stats-right>
-            <th scope="row">Right</th>
+            <th scope="row">{{this.rightLabel}}</th>
             <td>{{this.recent.right}}</td>
             <td>{{this.today.right}}</td>
             <td>{{this.before.right}}</td>
           </tr>
           <tr data-test-note-stats-away>
-            <th scope="row">Keys away, on average</th>
+            <th scope="row">{{if @isByEar "First guess, keys away" "Keys away, on average"}}</th>
             <td>{{this.recent.keysAway}}</td>
             <td>{{this.today.keysAway}}</td>
             <td>{{this.before.keysAway}}</td>
@@ -222,21 +227,21 @@ export class NoteStats extends Component<Signature> {
       </table>
 
       {{#if @days.length}}
-        <h3>Right, by note, in the last {{RECENT_DAYS}} days of practice</h3>
-        <ByNote @days={{@days}} />
+        <h3>{{this.rightLabel}}, by note, in the last {{RECENT_DAYS}} days of practice</h3>
+        <ByNote @label="{{this.rightLabel}}, by note" @days={{@days}} />
       {{/if}}
 
       {{#if this.hasTrend}}
-        <h3>Right, by day</h3>
+        <h3>{{this.rightLabel}}, by day</h3>
         <DayChart
-          @label="First key right, by day"
+          @label="{{this.rightLabel}}, by day"
           @days={{this.right}}
           @low={{lowestPercent this.right}}
           @high={{100}}
           @unit="%"
           data-test-note-stats-right-chart
         />
-        <h3>Keys away, by day (lower is better)</h3>
+        <h3>{{if @isByEar "First guess, keys away" "Keys away"}}, by day (lower is better)</h3>
         <DayChart
           @label="Keys away on average, by day"
           @days={{this.keysAway}}
@@ -246,6 +251,8 @@ export class NoteStats extends Component<Signature> {
         />
       {{else if @days.length}}
         <p>Practice on another day to see if you improve.</p>
+      {{else if @isByEar}}
+        <p>The first guess has full points. Each wrong guess halves them.</p>
       {{else}}
         <p>Only the first key that you press for a note counts.</p>
       {{/if}}
